@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ecos</title>
+<meta name="claude:search" content="Ecos es un juego de plataformas y puzles para navegador. Cada intento deja un eco que repite tus movimientos. Tiene modo aprender, campaña de doce niveles, música, teclado y controles táctiles.">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--fg:#eef0ff;--bg:#10122b;--btn:#343a7acc}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:Sora,system-ui,sans-serif}
+#app{position:fixed;top:0;left:0;width:100%;height:100%;transform-origin:0 0;background:var(--bg);touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:absolute;width:100%;height:100%}
+button{font:700 15px Sora,system-ui,sans-serif;color:var(--fg);background:var(--btn);border:1px solid #8f98ff55;border-radius:14px;padding:11px 18px;box-shadow:0 4px 0 #070818aa;touch-action:none}
+button:focus-visible{outline:3px solid #7ee8fa}button:disabled{opacity:.35}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;background:#10122bd9;overflow:auto;touch-action:pan-y}
+h1{font-size:54px;margin:0;text-shadow:0 0 24px #7ee8fa}h2{margin:0}
+#grid{display:grid;grid-template-columns:repeat(4,86px);gap:10px}
+.pad{position:absolute;bottom:18px;display:none;gap:14px;align-items:flex-end}
+.pad button{width:62px;height:62px;border-radius:50%;padding:0;font-size:20px}
+.pad button{opacity:.55}#hud{position:absolute;top:12px;left:12px;right:70px;text-align:center;font-size:13px;pointer-events:none;text-shadow:0 1px 4px #000}#tabs{display:flex;gap:10px;align-items:center}#levels{padding-top:30px}.card{background:#2b2360;border:3px solid #ffe066;border-radius:22px;padding:24px;text-align:center;margin:16px;animation:pop .6s}@keyframes pop{from{transform:scale(.2);opacity:0}}.conf{position:absolute;top:-12px;width:9px;height:14px;animation:fall 3s linear infinite}@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}#L{left:24px}#R{right:24px}#R button{font-size:14px}
+#menuBtn{position:absolute;top:10px;right:18px;display:none;font-size:20px;padding:6px 14px}
+#fade{position:absolute;inset:0;background:#070818;opacity:0;pointer-events:none;transition:opacity .3s}
+#note{position:absolute;top:8px;width:100%;text-align:center;pointer-events:none;font-size:13px}
+</style></head><body>
+<div id="app">
+<canvas id="c"></canvas>
+<button id="menuBtn" aria-label="Ajustes">☰</button>
+<div class="pad" id="L"><button data-k="left" aria-label="Izquierda">◀</button><button data-k="right" aria-label="Derecha">▶</button></div>
+<div class="pad" id="R"><button id="eco">Eco</button><button data-k="jump">Saltar</button></div>
+<div class="screen" id="home"><h1>Ecos</h1><button data-go="learn">Aprender</button><button data-go="camp">Campaña</button><button class="snd"></button><button class="full">Pantalla completa</button></div>
+<div class="screen" id="levels"><div id="tabs"><button id="prev" aria-label="Anterior">◀</button><h2 id="mode"></h2><button id="next" aria-label="Siguiente">▶</button></div><div id="grid"></div><button data-go="home">Volver</button></div>
+<div class="screen" id="pause"><h2>Pausa</h2><button id="resume">Continuar</button><button id="retry">Reiniciar nivel</button><button class="snd"></button><button class="full">Pantalla completa</button><button id="kopen">Teclas</button><button id="quit">Volver al menú</button></div>
+<div class="screen" id="keys"><h2>Teclas</h2><div id="klist" style="display:grid;gap:10px"></div><button id="kdef">Restaurar</button><button id="kback">Volver</button></div><div class="screen" id="party"><div class="card"><h2>¡Felicitaciones!</h2><p>Completaste todos los niveles de Ecos.</p><button data-go="home">Volver al menú</button></div></div><div id="hud"></div><div id="note"></div><div id="fade"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const F=480,D=(n,o)=>Object.assign({n,s:80,e:[880,F],b:[],d:[],p:[],k:[],l:[]},o);
+// p: placa [x,y,grupo]; d: puerta [x,grupo,invertida]; l: elevador [x,ancho,yAlto,grupo]; k: pinchos [x,ancho]
+const SETS={learn:[
+D(1,{t:'Pisa la placa, crea un eco y cruza mientras él la sostiene.',d:[[600,0]],p:[[200,F,0]]}),
+D(2,{t:'El segundo eco puede pasar gracias al primero.',d:[[400,0],[700,1]],p:[[200,F,0],[520,F,1]]}),
+D(1,{t:'Tu eco también sirve de escalón.',b:[[600,350,360,130]],e:[880,350]}),
+D(2,{t:'Haz un escalón, sube a la placa y ve a la salida.',s:400,b:[[0,350,220,130]],d:[[640,0]],p:[[90,350,0]]})],
+camp:[
+D(0,{t:'Salta los pinchos.',k:[[300,80],[560,90]]}),
+D(1,{t:'Placa, pinchos y puerta.',p:[[200,F,0]],d:[[650,0]],k:[[380,80]]}),
+D(1,{t:'Cruza y usa tu eco para subir.',k:[[300,90]],b:[[620,350,340,130]],e:[880,350]}),
+D(2,{t:'Esta puerta necesita sus dos placas a la vez.',p:[[180,F,0],[420,F,0]],d:[[700,0]]}),
+D(1,{t:'Elevador: haz que tu eco espere antes de pisar la placa.',b:[[700,250,260,230]],l:[[600,90,250,0]],p:[[200,F,0]],e:[880,250]}),
+D(1,{t:'La puerta violeta se cierra al pisar. Pisa y luego quítate.',p:[[300,F,0]],d:[[600,0],[760,0,1]]}),
+D(2,{t:'Una torre de ecos llega más alto.',b:[[640,320,320,160]],e:[880,320]}),
+D(2,{t:'Un eco sostiene y el otro es tu escalón.',b:[[560,350,400,130]],d:[[760,0]],p:[[200,F,0]],k:[[330,80]],e:[880,350]}),
+D(2,{t:'Abre el paso y luego llama al elevador.',b:[[700,260,260,220]],l:[[590,90,260,0]],p:[[150,F,0],[420,F,1]],d:[[520,1]],k:[[260,80]],e:[880,260]}),
+D(2,{t:'Pisen juntos y retírense a tiempo.',p:[[200,F,0],[360,F,0]],d:[[560,0],[720,0,1]]}),
+D(3,{t:'Tres ecos para alcanzar la placa de arriba.',s:400,b:[[0,320,200,160]],p:[[80,320,0]],d:[[640,0]]}),
+D(3,{t:'El gran final: usa todo lo aprendido.',s:240,b:[[0,350,200,130],[720,260,240,220]],p:[[80,350,0],[320,F,1]],d:[[520,0]],l:[[610,90,260,1]],k:[[420,60]],e:[880,260]})]};
+SETS.med=[
+D(1,{t:'Tu eco abre; tú esquivas al rival.',r:[[300,700]],p:[[200,F,0]],d:[[760,0]]}),
+D(1,{t:'Placa, puerta y dos rayos.',z:[[350,180,0],[620,180,90]],p:[[200,F,0]],d:[[760,0]]}),
+D(1,{t:'El rival rebota contra tu eco.',r:[[200,760]],p:[[200,F,0]],d:[[820,0]]}),
+D(1,{t:'Calcula el momento.',p:[[200,F,0]],d:[[700,0]],z:[[450,160,0]],k:[[300,70]]}),
+D(2,{t:'Elevador con dos placas y un rayo.',b:[[720,250,240,230]],l:[[610,90,250,0]],p:[[200,F,0],[360,F,0]],z:[[500,200,0]],e:[880,250]}),
+D(2,{t:'Dos puertas, pinchos y un rival.',r:[[540,720]],k:[[300,80]],p:[[180,F,0],[430,F,1]],d:[[500,0],[760,1]]}),
+D(1,{t:'Cruza el rayo y usa tu escalón.',b:[[620,350,340,130]],e:[880,350],z:[[350,170,0]]}),
+D(1,{t:'Pisa y quítate a tiempo.',p:[[300,F,0]],d:[[600,0],[760,0,1]],z:[[460,160,0]]}),
+D(1,{t:'Haz esperar a tu eco antes de llamar al elevador.',b:[[700,250,260,230]],l:[[600,90,250,0]],p:[[200,F,0]],r:[[300,590]],e:[880,250]}),
+D(2,{t:'El segundo eco cruza gracias al primero.',p:[[190,F,0],[560,F,1]],d:[[480,0],[760,1]],k:[[300,80]],z:[[660,160,0]]}),
+D(2,{t:'Torre de ecos.',b:[[640,320,320,160]],e:[880,320],k:[[330,80]],z:[[500,170,0]]}),
+D(2,{t:'La placa está arriba.',s:400,b:[[0,350,180,130]],p:[[70,350,0]],d:[[640,0]],r:[[680,840]]})];
+SETS.hard=[
+D(2,{t:'Dos placas entre rayos veloces.',p:[[180,F,0],[430,F,0]],d:[[700,0]],z:[[300,110,0],[580,110,55],[800,110,20]]}),
+D(2,{t:'Torre de ecos bajo vigilancia.',b:[[660,320,300,160]],e:[880,320],r:[[300,600]]}),
+D(2,{t:'La puerta violeta no perdona.',p:[[200,F,0],[340,F,0]],d:[[520,0],[760,0,1]],r:[[560,720]],z:[[440,150,0]]}),
+D(3,{t:'Tres ecos y todo encendido.',s:400,b:[[0,320,200,160]],p:[[80,320,0]],d:[[640,0]],z:[[520,130,0],[800,130,65]],r:[[670,780]]}),
+D(2,{t:'Elevador entre rayos.',b:[[720,250,240,230]],l:[[610,90,250,0]],p:[[180,F,0],[380,F,0]],z:[[280,120,0],[520,120,60]],e:[880,250]}),
+D(2,{t:'Retírense en el momento justo.',p:[[200,F,0],[360,F,0]],d:[[560,0],[720,0,1]],z:[[470,110,0]],k:[[270,60]]}),
+D(3,{t:'Tres placas a la vez.',p:[[180,F,0],[330,F,0],[480,F,0]],d:[[700,0]],z:[[600,100,0]]}),
+D(2,{t:'Escalón, rival, rayo y puerta.',b:[[560,350,400,130]],d:[[760,0]],p:[[200,F,0]],r:[[280,500]],z:[[420,120,0]],e:[880,350]}),
+D(2,{t:'Abre el camino y luego llama al elevador.',b:[[720,260,240,220]],l:[[610,90,260,1]],p:[[180,F,0],[400,F,1]],d:[[320,0]],z:[[520,110,0]],e:[880,260]}),
+D(3,{t:'Torre, placa, pinchos y rayo.',b:[[650,320,310,160]],d:[[760,0]],p:[[200,F,0]],z:[[480,100,0]],k:[[320,80]],e:[880,320]}),
+D(3,{t:'Sube, pisa y quítate.',s:400,b:[[0,350,180,130]],p:[[70,350,0]],d:[[580,0],[760,0,1]],z:[[480,110,0]]}),
+D(4,{t:'Jefe: pisen todas las runas a la vez. Salta sus bolas de fuego.',boss:1,s:240,b:[[0,350,170,130]],d:[[850,9]],e:[900,F]})];
+const W_=(x,h)=>[x,-500,40,980];
+SETS.exp=[
+D(3,{t:'Caja, peso y un eco que salte contigo arriba.',W:1400,o:[300],p:[[560,F,0,2],[820,F,1]],d:[[720,0],[980,1]],b:[[1100,280,300,200]],e:[1250,280]}),
+D(3,{t:'Peso doble, portal y rival.',W:1500,b:[W_(640)],q:[[450,850]],p:[[200,F,0,2],[1000,F,1]],r:[[1040,1130]],d:[[1150,0],[1300,1]],e:[1400,F]}),
+D(3,{t:'Súbete a tu eco: cuando salte, salta desde lo más alto.',W:1400,k:[[330,300]],m:[[320,570,420,100]],p:[[200,F,0],[760,F,0]],d:[[900,0]],b:[[1100,280,300,200]],e:[1250,280]}),
+D(3,{t:'Pisen, crucen, retírense y vuelen.',W:1500,b:[W_(600),[1250,280,250,200]],q:[[460,780]],p:[[200,F,0],[340,F,0]],d:[[960,0],[1120,0,1]],e:[1380,280]}),
+D(3,{t:'Dos fosos, peso doble y dos puertas.',W:1700,k:[[300,250],[800,300]],m:[[290,480,420,100],[790,1020,420,100]],p:[[650,F,0,2],[1250,F,1]],d:[[1400,0],[1520,1]],e:[1600,F]}),
+D(3,{t:'Rodea al guardián y luego lleva la caja.',W:1600,r:[[500,800,1]],q:[[360,950]],p:[[200,F,0,2],[1260,F,1,2]],o:[1170],d:[[1100,0],[1400,1]],e:[1500,F]}),
+D(3,{t:'Peso doble y después un gran lanzamiento.',W:1200,p:[[300,F,0,2]],d:[[560,0]],b:[[900,280,300,200]],e:[1100,280]}),
+D(2,{t:'El peso queda atrás, tú vas por el portal.',W:1400,b:[W_(640)],q:[[450,850]],p:[[200,F,0,2]],d:[[1100,0]],e:[1300,F]}),
+D(2,{t:'Dos fosos, dos plataformas, dos placas.',W:1600,k:[[300,250],[800,300]],m:[[290,480,420,100],[790,1020,420,100]],p:[[650,F,0],[1250,F,0]],d:[[1400,0]],e:[1500,F]}),
+D(4,{t:'Cuatro ecos: placas, peso y lanzamiento.',W:1400,b:[[1050,280,350,200]],p:[[200,F,0],[600,F,1,2]],d:[[400,0],[800,1]],e:[1250,280]}),
+D(3,{t:'Caja, portales, guardián y dos puertas.',W:1700,o:[400],b:[W_(720)],q:[[560,880],[980,1350]],r:[[1060,1250,1]],p:[[250,F,0,2],[900,F,1,2]],d:[[1450,0],[1560,1]],e:[1640,F]}),
+D(5,{t:'Jefe experto: activa todas las runas y salta el fuego.',W:1750,boss:1,bx:1480,o:[700],b:[[880,290,160,20]],d:[[1620,9]],e:[1680,F],
+R:[[[500,F,0,2]],[[930,290,0],[300,F,0]],[[500,F,0,2],[930,290,0],[1250,F,0]]]})];
+const RUNES=[[[60,350,0]],[[270,F,0],[520,F,0]],[[60,350,0],[300,F,0],[540,F,0]]];
+const NAMES={learn:'Aprender',camp:'Fácil',med:'Media',hard:'Difícil',exp:'Experto'},ORDER=['camp','med','hard','exp'];
+const done_=n=>SETS[n].every((_,i)=>save.done[n+i]);
+const open_=n=>ORDER.indexOf(n)<1||done_(ORDER[ORDER.indexOf(n)-1]);
+let boxes=[],capture='';
+let hp=0,foes=[],balls=[];
+let save={done:{},snd:true};try{save={...save,...JSON.parse(localStorage.ecos)}}catch(_){}
+const store=()=>{try{localStorage.ecos=JSON.stringify(save)}catch(_){}};
+let set='learn',lv=0,l=SETS.learn[0],state='home',echoes=[],rec=[],t=0,p,lifts,open={},parts=[],W=960,H=540;
+const keys={},stop=()=>{for(const k in keys)keys[k]=false};
+// sonido
+let ac,beat=0;
+function tone(f,d=.15,v=.1,type='sine',end=f,delay=0){
+  if(!save.snd||!ac)return;const o=ac.createOscillator(),a=ac.createGain(),s=ac.currentTime+delay;
+  o.type=type;o.frequency.setValueAtTime(f,s);o.frequency.exponentialRampToValueAtTime(end,s+d);
+  a.gain.setValueAtTime(.001,s);a.gain.linearRampToValueAtTime(v,s+.02);a.gain.exponentialRampToValueAtTime(.001,s+d);
+  o.connect(a).connect(ac.destination);o.start(s);o.stop(s+d);
+}
+function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(_){}}
+addEventListener('pointerdown',audio);addEventListener('keydown',audio);
+setInterval(()=>{const n=[220,330,440,392,175,262,349,330,196,294,392,370,165,247,330,294];
+  tone(n[beat%16],1.4,.035);if(beat%4==0)tone(n[beat%16]/2,2.2,.05,'triangle');beat++},600);
+// pantallas
+function note(s){$('note').textContent=s;clearTimeout(note.h);note.h=setTimeout(()=>$('note').textContent='',4000)}
+function show(s){
+  state=s;stop();
+  ['home','levels','pause','keys','party'].forEach(i=>$(i).style.display=i==s?'flex':'none');
+  const play=s=='play';$('note').style.marginTop=play?'52px':'0';$('L').style.display=$('R').style.display=play?'flex':'none';
+  $('menuBtn').style.display=play?'block':'none';
+  const first=$(s)&&$(s).querySelector('button:not(:disabled):not([style*=hidden])');if(first)first.focus();else document.activeElement.blur();
+}
+function go(fn){$('fade').style.opacity=1;tone(500,.3,.06,'sine',200);setTimeout(()=>{fn();$('fade').style.opacity=0},300)}
+function levels(name){
+  set=name;$('mode').textContent=NAMES[name];
+  const k=ORDER.indexOf(name);$('prev').style.visibility=k>0?'visible':'hidden';
+  $('next').style.visibility=k>=0&&k<3?'visible':'hidden';$('next').disabled=k>=0&&k<3&&!open_(ORDER[k+1]);$('grid').innerHTML='';
+  SETS[name].forEach((_,i)=>{const b=document.createElement('button'),done=save.done[name+i];
+    b.textContent=(i+1)+(done?' ★':'');b.disabled=i>0&&!save.done[name+(i-1)];
+    b.onclick=()=>go(()=>start(i));$('grid').append(b)});
+  show('levels');
+}
+function reset(){p={x:l.s,y:F-36,vy:0,ground:true};rec=[];t=0;open={};lifts=l.l.map(q=>({x:q[0],w:q[1],hi:q[2],g:q[3],y:466}));foes=(l.r||[]).map(([a,b,tall])=>({x:b-30,a,b,h:tall?150:26,v:set=='hard'?-3:-2}));boxes=(l.o||[]).map(x=>({x}));balls=[]}
+function start(i){lv=i;l={...SETS[set][i]};echoes=[];hp=l.boss?(l.R||RUNES).length:0;if(l.boss)l.p=(l.R||RUNES)[0];reset();show('play')}
+function makeEcho(){
+  if(state!='play')return;
+  if(echoes.length>=l.n){note(l.n?'No quedan ecos. Reinicia desde ☰.':'Este nivel no tiene ecos.');return}
+  echoes.push(rec.slice());burst(p.x+13,p.y+18,'#7ee8fa');tone(300,.5,.15,'sine',900);reset();
+}
+function burst(x,y,c){for(let i=0;i<24;i++)parts.push({x,y,vx:Math.cos(i)*(2+i%3),vy:Math.sin(i)*(2+i%3),a:1,c})}
+const ghosts=()=>echoes.map(e=>e[Math.min(t,e.length-1)]).filter(Boolean);
+const hit=(x,y,w,h)=>p.x<x+w&&p.x+26>x&&p.y<y+h&&p.y+36>y;
+function step(){
+  const es=ghosts(),all=[p,...es];
+  const pressed=n=>{const q=l.p.filter(a=>a[2]==n);return q.length>0&&q.every(a=>all.filter(b=>b.x+26>a[0]&&b.x<a[0]+50&&Math.abs(b.y+36-a[1])<3).length+boxes.filter(o=>a[1]==F&&o.x+36>a[0]&&o.x<a[0]+50).length>=(a[3]||1))};
+  const die=()=>{burst(p.x+13,p.y+18,'#ff6b8b');tone(200,.4,.15,'sawtooth',60);reset()};
+  l.d.forEach((d,i)=>{const o=(l.boss&&!hp)||pressed(d[1])!=!!d[2];const now=o||(open[i]&&hit(d[0],0,24,F));if(t&&now!=open[i])tone(now?180:120,.2,.08,'square');open[i]=now});
+  lifts.forEach(q=>{const on=p.ground&&Math.abs(p.y+36-q.y)<1&&p.x+26>q.x&&p.x<q.x+q.w,old=q.y;
+    q.y+=Math.sign((pressed(q.g)?q.hi:466)-q.y)*2;if(on)p.y+=q.y-old});
+  const LW=l.W||960,plats=(l.m||[]).map(([a,b,y,w])=>{const at=n=>{const r=b-a,q=n*2%(2*r);return a+(q>r?2*r-q:q)};return{x:at(t),y,w,dx:at(t)-at(Math.max(0,t-1))}});
+  plats.forEach(q=>{if(p.ground&&Math.abs(p.y+36-q.y)<1&&p.x+26>q.x-q.dx&&p.x<q.x-q.dx+q.w)p.x+=q.dx});
+  const r=set=='exp'&&p.ride>=0&&es[p.ride];if(r&&p.x<r.x+26&&p.x+26>r.x){p.y=r.y-36;p.vy=0;p.ground=true}
+  const solid=[[-500,F,LW+1000,2000],...l.b,...l.d.filter((d,i)=>!open[i]).map(d=>[d[0],0,24,F])];
+  const vx=(!!keys.right-!!keys.left)*4;
+  if(keys.jump&&p.ground){p.vy=-12;tone(260,.18,.12,'triangle',520)}
+  p.vy=Math.min(p.vy+.7,12);
+  p.x=Math.max(0,Math.min(LW-26,p.x+vx));
+  solid.forEach(s=>{if(hit(...s))p.x=vx>0?s[0]-26:s[0]+s[2]});
+  boxes.forEach(o=>{
+    all.forEach(b=>{if(b.y+36>F-32&&b.x<o.x+36&&b.x+26>o.x)o.x=b.x+13<o.x+18?b.x+26:b.x-36});
+    o.x=Math.max(0,Math.min(LW-36,o.x));
+    solid.slice(1).forEach(q=>{if(q[1]<F&&q[1]+q[3]>F-36&&o.x<q[0]+q[2]&&o.x+36>q[0])o.x=o.x+18<q[0]+q[2]/2?q[0]-36:q[0]+q[2]});
+    if(p.y+36>F-32&&hit(o.x,F-36,36,36))p.x=p.x<o.x?o.x-26:o.x+36});
+  const bottom=p.y+36;p.ride=-1;p.y+=p.vy;p.ground=false;
+  solid.forEach(s=>{if(hit(...s)){if(p.vy>0){p.y=s[1]-36;p.ground=true}else p.y=s[1]+s[3];p.vy=0}});
+  [...es.map(e=>[e.x,e.y,26,1]),...[...lifts,...plats].map(q=>[q.x,q.y,q.w]),...boxes.map(o=>[o.x,F-36,36])].forEach(([x,y,w,echo],i)=>{if(p.vy>0&&echo&&p.x<x+w&&p.x+26>x&&bottom<=y+2&&p.y+36>=y)p.ride=i;
+    if(p.vy>0&&p.x<x+w&&p.x+26>x&&bottom<=y+2&&p.y+36>=y){p.y=y-36;p.vy=0;p.ground=true}});
+  const c=p.x+13,at=p.y+36>F-50&&(l.q||[]).flatMap(([a,b])=>[[a,b],[b,a]]).find(q=>Math.abs(c-q[0])<14);
+  if(at&&!p.tp){p.x=at[1]-13;p.tp=true;tone(700,.25,.12,'sine',1400)}else if(!at)p.tp=false;
+  if(l.k.some(k=>hit(k[0]+4,F-12,k[1]-8,12)))return die();
+  foes.forEach(f=>{f.x+=f.v;if(f.x<f.a||f.x>f.b-30||es.some(e=>e.y+36>F-26&&e.x<f.x+30&&e.x+26>f.x)){f.v=-f.v;f.x+=f.v}});
+  if(foes.some(f=>hit(f.x+3,F-f.h+2,24,f.h-2)))return die();
+  if((l.z||[]).some(z=>(t+z[2])%z[1]<z[1]/2&&hit(z[0],-500,8,500+F)))return die();
+  if(hp){
+    const X=l.bx||700,R=l.R||RUNES;
+    if(t%(set=='exp'?100:110)==60){balls.push({x:X-10});tone(110,.3,.1,'sawtooth',70)}
+    balls.forEach(b=>b.x-=set=='exp'?6:5);balls=balls.filter(b=>b.x>-20);
+    if(hit(X,F-150,110,150)||balls.some(b=>hit(b.x,F-20,18,18)))return die();
+    if(pressed(0)){burst(X+55,F-80,'#ffd166');tone(90,.8,.25,'sawtooth',400);hp--;echoes=[];if(hp){l.p=R[R.length-hp];note('¡Golpe! Nuevas runas.')}else{l.p=[];note('¡Venciste al jefe! Ve a la salida.')}reset();return}
+  }
+  rec.push({x:p.x,y:p.y});t++;
+  if(hit(l.e[0],l.e[1]-60,36,60)){
+    save.done[set+lv]=1;const party=!save.party&&ORDER.every(done_);if(party)save.party=1;store();state='won';stop();burst(l.e[0]+18,l.e[1]-30,'#9cf2a6');
+    [523,659,784,1047].forEach((f,i)=>tone(f,.4,.12,'triangle',f,i*.12));
+    note('¡Nivel superado!');setTimeout(()=>{if(state=='won')go(()=>{levels(set);if(party)celebrate()})},900);
+  }
+}
+function box(x,y,w,h,c,r=0,glow){g.fillStyle=c;g.shadowColor=glow||'#0008';g.shadowBlur=glow?18:10;g.shadowOffsetY=glow?0:5;
+  g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h);g.fill();g.shadowBlur=g.shadowOffsetY=0}
+function body(b,c,a){g.globalAlpha=a;box(b.x,b.y,26,36,c,9,c);box(b.x+6,b.y+9,4,8,'#14162e',2);box(b.x+16,b.y+9,4,8,'#14162e',2);g.globalAlpha=1}
+function draw(now){
+  const th=state=='home'?0:Math.max(0,ORDER.indexOf(set));
+  const C=[['#10122b','#343a78','#454b91','#7d86e0','#1c1f48'],['#2a0d14','#a3432f','#8a3b32','#ff9a62','#4a1820'],['#030306','#1b1030','#2b2140','#7d4fbf','#0c0916'],['#4a3705','#d9a421','#8a6a16','#ffe066','#6b5010']][th];
+  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,C[0]);sky.addColorStop(1,C[1]);g.fillStyle=sky;g.fillRect(0,0,W,H);
+  for(let i=0;i<40;i++){g.globalAlpha=.3+.3*Math.sin(now/700+i);
+    box(i*173%W,th==1?H-(now/30+i*97)%H:i*97%H,3,3,['#cdd2ff','#ffb347','#b48cff','#fff3b0'][th],2)}
+  g.globalAlpha=1;if(th==3)box(W*.15,H*.12,70,70,'#fff3b0',35,'#ffe066');if(th==2)box(W*.75,H*.1,50,50,'#d9d2ff',25,'#b48cff');
+  const tall=H>W,sc=tall?W/960:H/440,vw=W/sc,LW=(state=='play'||state=='won'||state=='pause')&&l.W||960;
+  const cam=vw>=LW?(LW-vw)/2:Math.max(0,Math.min(LW-vw,p.x+13-vw/2));
+  g.save();g.translate(0,tall?H*.45-340*sc:H-625*sc);g.scale(sc,sc);g.translate(-cam,0);
+  for(let i=0;i<LW/70+2;i++){const x=i*80-40,h=80+i*53%130;g.fillStyle=C[4];
+    if(th==2){g.fillRect(x,F-h,9,h);g.fillRect(x-22,F-h+25,30,5);g.fillRect(x+6,F-h+50,28,5)}
+    else{g.beginPath();g.moveTo(x-70,F);if(th){g.lineTo(x-35,F-h);g.lineTo(x+35,F-h)}else g.lineTo(x,F-h);g.lineTo(x+70,F);g.fill()}}
+  [[-500,F,LW+1000,2000],...l.b].forEach(s=>{box(...s,C[2],6);box(s[0],s[1],s[2],7,C[3],4);
+    for(let x=s[0]+20;x<s[0]+s[2]-10;x+=47)box(x,s[1]+22+x%29,14,5,C[4],3)});
+  l.k.forEach(k=>{for(let x=k[0];x<k[0]+k[1]-9;x+=16){g.fillStyle='#ff6b8b';g.beginPath();g.moveTo(x,F);g.lineTo(x+8,F-15);g.lineTo(x+16,F);g.fill()}});
+  l.d.forEach((d,i)=>{const c=d[2]?'#b48cff':'#ff6b8b';g.globalAlpha=open[i]?.15:1;box(d[0],-500,24,980,c,8,c);g.globalAlpha=1});
+  const num=(s,x,y)=>{g.fillStyle='#fff';g.font='700 15px Sora,sans-serif';g.textAlign='center';g.fillText(s,x,y)};
+  l.d.forEach(d=>num(d[1]+1,d[0]+12,140));
+  l.p.forEach(q=>{box(q[0],q[1]-7,50,7,'#ffb3c1',4,'#ff6b8b');num((q[2]+1)+(q[3]?' x2':''),q[0]+25,q[1]+22)});
+  lifts.forEach(q=>{box(q.x,q.y,q.w,14,'#f2a65a',6);num(q.g+1,q.x+q.w/2,q.y+12)});
+  box(l.e[0],l.e[1]-60,36,60,'#9cf2a6',18,'#9cf2a6');box(l.e[0]+8,l.e[1]-48,20,48,'#effff1',10);
+  (l.z||[]).forEach(z=>{const q=(t+z[2])%z[1],on=q<z[1]/2;g.globalAlpha=on?.9:q>z[1]-30?.4:.1;box(z[0],-500,8,500+F,'#ff4d6d',4,on&&'#ff4d6d');g.globalAlpha=1});
+  (l.q||[]).forEach((q,i)=>q.forEach(x=>{const c=['#38e0ff','#ff5fd2'][i%2];g.strokeStyle=c;g.lineWidth=5;g.beginPath();g.ellipse(x,F-28,15+Math.sin(now/200)*2,28,0,0,7);g.stroke()}));
+  (l.m||[]).forEach(([a,b,y,w])=>{const r=b-a,n=t*2%(2*r);box(a+(n>r?2*r-n:n),y,w,14,'#fff0a8',7,'#ffe066')});
+  boxes.forEach(o=>{box(o.x,F-36,36,36,'#b9772f',5);box(o.x+6,F-30,24,24,'#e0a04e',3)});
+  foes.forEach(f=>{if(f.h>26)box(f.x,F-f.h,30,f.h,'#7a1f2b',8,'#ff5964');box(f.x,F-26,30,26,'#ff5964',10,'#ff5964');box(f.x+6,F-18,6,5,'#fff');box(f.x+18,F-18,6,5,'#fff')});
+  if(hp){box(l.bx||700,F-150,110,150,'#35164f',30,'#c04dff');box((l.bx||700)+20,F-115,22,14,'#ff4d6d',7,'#ff4d6d');box((l.bx||700)+66,F-115,22,14,'#ff4d6d',7,'#ff4d6d');box((l.bx||700)+22,F-68,66,12,'#12051f',5);
+    for(let i=0;i<hp;i++)box((l.bx||700)+18+i*28,F-175,20,12,'#ff4d6d',4)}
+  balls.forEach(b=>box(b.x,F-20,18,18,'#ff9a3c',9,'#ff9a3c'));
+  ghosts().forEach(e=>body(e,'#7ee8fa',.55));body(p,'#ffd166',1);
+  parts=parts.filter(q=>q.a>0);parts.forEach(q=>{q.x+=q.vx;q.y+=q.vy;q.a-=.03;g.globalAlpha=Math.max(q.a,0);box(q.x,q.y,5,5,q.c,3)});g.globalAlpha=1;
+  g.restore();
+  const info=state=='play'||state=='won'?`Nivel ${lv+1}. Ecos: ${l.n-echoes.length}. ${l.t}`:'';if($('hud').textContent!=info)$('hud').textContent=info;
+}
+function fit(){
+  W=innerWidth;H=innerHeight;const k=Math.min(devicePixelRatio||1,2);
+  cv.width=W*k;cv.height=H*k;g.setTransform(k,0,0,k,0,0);
+}
+addEventListener('resize',fit);
+async function full(){
+  const e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen;
+  try{if(document.fullscreenElement||document.webkitFullscreenElement){await(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+    await f.call(e);}
+  catch(_){note('Aquí el navegador no permite pantalla completa.')}
+}
+const DEF={left:'ArrowLeft',right:'ArrowRight',jump:' ',echo:'r'},KN={left:'Izquierda',right:'Derecha',jump:'Saltar',echo:'Eco'};
+save.keys={...DEF,...save.keys};
+function keyList(){$('klist').innerHTML='';for(const a in KN){const b=document.createElement('button'),k=save.keys[a];
+  b.textContent=KN[a]+': '+(capture==a?'pulsa una tecla':k==' '?'Espacio':k.replace('Arrow','Flecha '));b.onclick=()=>{capture=a;keyList()};$('klist').append(b)}}
+function celebrate(){show('party');for(let i=0;i<60;i++){const c=document.createElement('i');c.className='conf';c.style.cssText=`left:${i*37%100}%;background:hsl(${i*47%360} 90% 60%);animation-delay:${i%20/7}s`;$('party').append(c)}
+  [523,659,784,659,784,1047].forEach((f,i)=>tone(f,.5,.12,'triangle',f,i*.18))}
+$('kopen').onclick=()=>{capture='';keyList();show('keys')};$('kback').onclick=()=>show('pause');
+$('kdef').onclick=()=>{save.keys={...DEF};capture='';store();keyList()};
+const labels=()=>document.querySelectorAll('.snd').forEach(b=>b.textContent='Sonido: '+(save.snd?'sí':'no'));
+document.querySelectorAll('.snd').forEach(b=>b.onclick=()=>{save.snd=!save.snd;store();labels()});
+document.querySelectorAll('.full').forEach(b=>b.onclick=full);
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(()=>b.dataset.go=='home'?show('home'):levels(b.dataset.go)));
+const page=d=>{const n=ORDER[ORDER.indexOf(set)+d];if(!n)return;if(open_(n))levels(n);else note('Completa todos los niveles anteriores.')};
+$('prev').onclick=()=>page(-1);$('next').onclick=()=>page(1);
+let sx=0;$('levels').addEventListener('touchstart',e=>sx=e.touches[0].clientX);
+$('levels').addEventListener('touchend',e=>{const d=e.changedTouches[0].clientX-sx;if(Math.abs(d)>60)page(d<0?1:-1)});
+$('menuBtn').onclick=()=>show('pause');$('resume').onclick=()=>show('play');
+$('retry').onclick=()=>go(()=>start(lv));$('quit').onclick=()=>go(()=>show('home'));
+$('eco').onpointerdown=e=>{e.preventDefault();makeEcho()};
+document.querySelectorAll('[data-k]').forEach(b=>{
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>keys[b.dataset.k]=false});
+const key=e=>e.key.length==1?e.key.toLowerCase():e.key;
+const act=k=>Object.keys(save.keys).find(a=>save.keys[a]==k);
+addEventListener('keydown',e=>{
+  const k=key(e),a=act(k);
+  if(state=='keys'&&capture){e.preventDefault();if(k!='Escape'){const other=act(k);if(other)save.keys[other]=save.keys[capture];save.keys[capture]=k;store()}capture='';keyList();return}
+  if(k=='Escape'){if(state=='play')show('pause');else if(state=='pause'||state=='keys')show(state=='keys'?'pause':'play')}
+  else if(state=='play'){if(a){e.preventDefault();if(a!='echo')keys[a]=true;else if(!e.repeat)makeEcho()}
+    if(!a&&!e.repeat&&k=='c')start(lv)}
+  else if(k.startsWith('Arrow')&&$(state)){e.preventDefault();
+    const list=[...$(state).querySelectorAll('button:not(:disabled):not([style*=hidden])')],i=list.indexOf(document.activeElement);
+    list[(i+(/Up|Left/.test(k)?-1:1)+list.length)%list.length].focus()}
+});
+addEventListener('keyup',e=>{const a=act(key(e));if(a)keys[a]=false});
+addEventListener('blur',stop);
+let last=performance.now(),acc=0;
+function loop(now){
+  acc+=Math.min(now-last,100);last=now;
+  while(acc>=1000/60){if(state=='play')step();acc-=1000/60}
+  draw(now);requestAnimationFrame(loop);
+}
+labels();fit();reset();show('home');requestAnimationFrame(loop);
+</script></body></html>
